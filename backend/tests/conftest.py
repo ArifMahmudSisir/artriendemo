@@ -1,0 +1,71 @@
+import pytest
+from alembic import command
+from alembic.config import Config
+from argon2 import PasswordHasher
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.config import settings
+from app.db import Base, SessionLocal, engine
+from app import models
+
+_hasher = PasswordHasher()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    command.upgrade(Config("alembic.ini"), "head")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean(_schema, tmp_path, monkeypatch):
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(settings, "upload_dir", upload_dir)
+    yield
+
+
+@pytest.fixture
+def db():
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def make_user(db):
+    def _make(email, password="correct-horse", admin=False):
+        user = models.User(email=email, name=email.split("@")[0],
+                           password_hash=_hasher.hash(password), is_admin=admin)
+        db.add(user)
+        db.commit()
+        return user
+    return _make
+
+
+@pytest.fixture
+def login():
+    from app.main import app
+
+    def _login(email, password):
+        c = TestClient(app)
+        r = c.post("/api/auth/login", json={"email": email, "password": password})
+        assert r.status_code == 200, r.text
+        return c
+    return _login

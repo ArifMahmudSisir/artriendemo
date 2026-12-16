@@ -1,0 +1,11 @@
+services:
+  backend-test:
+    build:
+      context: ./backend
+      target: test
+    environment:
+      DATABASE_URL: postgresql+psycopg://atelier:${POSTGRES_PASSWORD:-atelier}@db:5432/atelier_test
+      AI_MOCK_DELAY_SECONDS: "0"
+    depends_on:
+      db:
+        condition: service_healthy
