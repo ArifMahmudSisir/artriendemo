@@ -14,6 +14,9 @@ _hasher = PasswordHasher()
 
 @pytest.fixture(scope="session", autouse=True)
 def _schema():
+    dbname = engine.url.database or ""
+    if not dbname.endswith("_test"):
+        pytest.exit(f"Refusing to wipe database {dbname!r}: name must end in '_test'", returncode=2)
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
