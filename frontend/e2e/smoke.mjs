@@ -46,11 +46,14 @@ async function main() {
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return
     const text = msg.text()
+    const url = msg.location()?.url || ''
     // The app checks login state with GET /api/auth/me on every page load, which the
     // browser logs as a "Failed to load resource" console error whenever it 401s for a
     // signed-out visitor. That is expected behaviour (see backend/app/auth.py), not a bug.
-    if (text.includes('401')) return
-    fail(`console error: ${text}`)
+    // Scoped tightly to that one endpoint + status so a genuine 401 elsewhere (e.g. an
+    // order or generate call unexpectedly failing auth) still fails the test.
+    if (url.endsWith('/api/auth/me') && text.includes('401 (Unauthorized)')) return
+    fail(`console error: ${text} (${url})`)
   })
 
   const email = `smoke+${Date.now()}@example.test`
