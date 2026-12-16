@@ -1,8 +1,8 @@
 """Idempotent seed: inserts rows whose primary key is missing; never updates existing rows."""
-from argon2 import PasswordHasher
 from sqlalchemy.orm import Session
 
 from . import data
+from .auth import hash_password
 from .config import settings
 from .db import SessionLocal
 from .models import Category, Fabric, Option, PromptTemplate, Setting, User
@@ -33,7 +33,7 @@ def seed(db: Session, admin_email: str | None = None, admin_password: str | None
         email = admin_email.strip().lower()
         if db.query(User).filter_by(email=email).first() is None:
             db.add(User(email=email, name="Admin", is_admin=True,
-                        password_hash=PasswordHasher().hash(admin_password)))
+                        password_hash=hash_password(admin_password)))
     db.commit()
 
 

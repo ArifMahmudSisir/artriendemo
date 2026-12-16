@@ -1,16 +1,14 @@
 import pytest
 from alembic import command
 from alembic.config import Config
-from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app import models
+from app.auth import hash_password
 from app.seed import seed
-
-_hasher = PasswordHasher()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -58,7 +56,7 @@ def client():
 def make_user(db):
     def _make(email, password="correct-horse", admin=False):
         user = models.User(email=email, name=email.split("@")[0],
-                           password_hash=_hasher.hash(password), is_admin=admin)
+                           password_hash=hash_password(password), is_admin=admin)
         db.add(user)
         db.commit()
         return user

@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import data
+from . import auth, data
 
 # Prototype-only stand-in; removed from data.py. Replaced when admin stats move to the DB (Tasks 5-6).
 def _proto_settings():
@@ -34,6 +34,7 @@ ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
 app = FastAPI(title="Atelier AI prototype API")
+app.include_router(auth.router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
