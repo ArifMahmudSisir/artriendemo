@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from . import auth
 from .routers import admin, catalog, customer
 
+import utils.transport
+import utils.session
 app = FastAPI(title="Atelier AI API")
 app.include_router(auth.router)
 app.include_router(catalog.router)

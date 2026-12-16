@@ -20,8 +20,9 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open http://localhost:8080 (admin at http://localhost:8080/#/admin, sign in with the
-`ADMIN_EMAIL`/`ADMIN_PASSWORD` you set).
+Open http://localhost:15001 (admin at http://localhost:15001/#/admin, sign in with the
+`ADMIN_EMAIL`/`ADMIN_PASSWORD` you set). Set `FRONTEND_PORT` in `.env` to use a different host
+port.
 Stop with `docker compose down` (add `-v` to also wipe the database and uploads volumes).
 
 ### Configuration (`.env`)
@@ -75,7 +76,7 @@ order against a running stack):
 
 ```bash
 docker compose up -d --build
-cd frontend && npm run smoke       # needs google-chrome; BASE_URL defaults to http://localhost:8080
+cd frontend && npm run smoke       # needs google-chrome; BASE_URL defaults to http://localhost:15001
 ```
 
 ## Going to production with real AI
