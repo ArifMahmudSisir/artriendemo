@@ -28,10 +28,15 @@ Stop with `docker compose down` (add `-v` to also wipe the database and uploads 
 
 See `.env.example` for the full list. Notable vars:
 
-- `POSTGRES_PASSWORD` — Postgres password for the `atelier` user/database.
-- `DATABASE_URL` — the backend's connection string to that same database. **If you change
-  `POSTGRES_PASSWORD`, update the password embedded in `DATABASE_URL` to match** — they must
-  describe the same Postgres instance.
+- `POSTGRES_PASSWORD` — Postgres password for the `atelier` user/database, and (via the default
+  below) the fallback password baked into `DATABASE_URL` when you don't set one explicitly.
+- `DATABASE_URL` — the backend's connection string. Setting it in `.env` overrides the backend
+  container's connection string directly (Compose substitutes it in at parse time); if you leave
+  it unset, it falls back to `postgresql+psycopg://atelier:${POSTGRES_PASSWORD}@db:5432/atelier`.
+  In other words: if you only change `POSTGRES_PASSWORD` and don't set `DATABASE_URL`, the
+  fallback picks it up automatically; but if you set both, `DATABASE_URL` wins as written, so its
+  embedded password must still match `POSTGRES_PASSWORD` (the `db` container's actual password)
+  or the backend won't be able to connect.
 - `ADMIN_EMAIL` / `ADMIN_PASSWORD` — the only way to get an admin account; leave both unset to
   skip admin bootstrap.
 - `COOKIE_SECURE` — set to `true` once the site is served over HTTPS.
