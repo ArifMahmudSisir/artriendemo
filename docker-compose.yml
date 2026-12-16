@@ -2,6 +2,7 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    env_file: .env
     environment:
       POSTGRES_USER: atelier
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atelier}
@@ -20,8 +21,11 @@ services:
       context: ./backend
       target: runtime
     restart: unless-stopped
+    env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://atelier:${POSTGRES_PASSWORD:-atelier}@db:5432/atelier
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -42,3 +46,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:
