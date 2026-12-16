@@ -31,6 +31,7 @@ def _clean(_schema, tmp_path, monkeypatch):
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        conn.execute(text("ALTER SEQUENCE order_number_seq RESTART WITH 1001"))
     with SessionLocal() as session:
         seed(session)
     upload_dir = tmp_path / "uploads"
@@ -104,4 +105,8 @@ def customer(make_user, login):
 
 @pytest.fixture
 def customer_with_generation(customer):
-    pytest.skip("needs Task 6")
+    r = customer.post("/api/generations", json={
+        "category": "two_piece", "fabric_id": "f1", "lapel": "notch", "buttons": "sb2",
+        "button_finish": "horn", "trousers": None, "photo_id": None})
+    assert r.status_code == 200, r.text
+    return customer

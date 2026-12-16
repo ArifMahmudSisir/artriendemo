@@ -28,7 +28,6 @@ def test_customer_uploaded_fabric_never_in_catalog(customer, client):
     assert fid not in {f["id"] for f in client.get("/api/catalog").json()["fabrics"]}
 
 
-@pytest.mark.skip(reason="needs Task 6")
 def test_delete_used_fabric_conflicts(admin, customer_with_generation):  # generation uses f1
     assert admin.delete("/api/admin/fabrics/f1").status_code == 409
 
