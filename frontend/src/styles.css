@@ -52,6 +52,7 @@ main { flex: 1; }
 .topbar nav a.active { color: var(--ink); border-color: var(--ink); }
 .wallet { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
 .wallet strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.account { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 
 .footer { padding: 24px 48px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
 
@@ -227,6 +228,7 @@ input[type='color'] { padding: 4px; }
 input[type='checkbox'] { height: auto; }
 label.check { flex-direction: row; align-items: center; font-weight: 500; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.readonly { margin: 0; font-weight: 400; color: var(--ink); }
 .quote { margin: 8px 0 20px; }
 
 /* confirmation / orders */

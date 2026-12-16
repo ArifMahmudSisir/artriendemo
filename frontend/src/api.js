@@ -1,9 +1,17 @@
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(`/api${path}`, options)
+  const res = await fetch(`/api${path}`, { credentials: 'include', ...options })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
     const detail = Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join(', ') : body.detail
-    throw new Error(detail || `Request failed (${res.status})`)
+    throw new ApiError(detail || `Request failed (${res.status})`, res.status)
   }
   return body
 }
@@ -29,6 +37,12 @@ export const api = {
   quote: (generationId) => request(`/orders/quote?generation_id=${generationId}`, { method: 'POST' }),
   order: (data) => request('/orders', json('POST', data)),
   orders: () => request('/orders'),
+  auth: {
+    register: (data) => request('/auth/register', json('POST', data)),
+    login: (data) => request('/auth/login', json('POST', data)),
+    logout: () => request('/auth/logout', { method: 'POST' }),
+    me: () => request('/auth/me'),
+  },
   admin: {
     stats: () => request('/admin/stats'),
     fabrics: () => request('/admin/fabrics'),
@@ -45,5 +59,11 @@ export const api = {
   },
 }
 
-export const money = (n) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: n % 1 ? 2 : 0 }).format(n)
+export const money = (cents) => {
+  const amount = cents / 100
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: amount % 1 ? 2 : 0,
+  }).format(amount)
+}

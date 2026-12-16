@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, money } from '../api.js'
 import SuitPreview from '../components/SuitPreview.jsx'
 import { Swatch, PINKED_CSS } from '../components/Fabric.jsx'
+import { useAuth } from '../auth.jsx'
+import { go } from '../App.jsx'
+
+const PROGRESS_KEY = 'atelier.design'
 
 const STEPS = ['Garment', 'Fabric', 'Details', 'Photo', 'Preview', 'Order']
 const PATTERN_LABELS = {
@@ -22,6 +26,7 @@ const LOADING_LINES = [
 ]
 
 export default function Designer({ onCharge }) {
+  const { user } = useAuth()
   const [catalog, setCatalog] = useState(null)
   const [error, setError] = useState('')
   const [step, setStep] = useState(0)
@@ -41,7 +46,8 @@ export default function Designer({ onCharge }) {
   useEffect(() => {
     api.catalog().then((c) => {
       setCatalog(c)
-      setDesign((d) => ({
+      // Don't clobber a selection already restored from a saved in-progress design.
+      setDesign((d) => (d.fabric ? d : {
         ...d,
         fabric: c.fabrics[0],
         lapel: c.options.lapel[0].id,
@@ -52,7 +58,33 @@ export default function Designer({ onCharge }) {
     }).catch((e) => setError(e.message))
   }, [])
 
+  // Restore progress that was serialized before a login redirect, now that we're signed in.
+  useEffect(() => {
+    if (!user) return
+    const raw = sessionStorage.getItem(PROGRESS_KEY)
+    if (!raw) return
+    sessionStorage.removeItem(PROGRESS_KEY)
+    try {
+      const saved = JSON.parse(raw)
+      if (saved.design) setDesign(saved.design)
+      if (typeof saved.step === 'number') setStep(saved.step)
+      if (saved.photo !== undefined) setPhoto(saved.photo)
+      if (saved.generation !== undefined) setGeneration(saved.generation)
+      if (typeof saved.picked === 'number') setPicked(saved.picked)
+    } catch {
+      // Corrupt or unparsable: ignore and continue with a fresh design.
+    }
+  }, [user])
+
   const set = (patch) => setDesign((d) => ({ ...d, ...patch }))
+
+  // Returns true if signed in. Otherwise saves progress and sends the customer to log in.
+  const guard = () => {
+    if (user) return true
+    sessionStorage.setItem(PROGRESS_KEY, JSON.stringify({ step, design, photo, generation, picked }))
+    go('login?next=design')
+    return false
+  }
 
   if (error && !catalog) return <div className="page"><p className="error">{error}</p></div>
   if (!catalog) return <div className="page"><p className="muted">Loading the collection…</p></div>
@@ -90,9 +122,9 @@ export default function Designer({ onCharge }) {
       {step >= 1 && step <= 3 && (
         <div className="split">
           <div className="panel">
-            {step === 1 && <FabricStep catalog={catalog} design={design} set={set} />}
+            {step === 1 && <FabricStep catalog={catalog} design={design} set={set} guard={guard} />}
             {step === 2 && <DetailsStep catalog={catalog} design={design} set={set} />}
-            {step === 3 && <PhotoStep photo={photo} setPhoto={setPhoto} />}
+            {step === 3 && <PhotoStep photo={photo} setPhoto={setPhoto} guard={guard} />}
           </div>
           <aside className="live">
             <SuitPreview {...previewProps} />
@@ -115,6 +147,7 @@ export default function Designer({ onCharge }) {
           }}
           picked={picked}
           setPicked={setPicked}
+          guard={guard}
         />
       )}
 
@@ -124,6 +157,7 @@ export default function Designer({ onCharge }) {
           picked={picked}
           previewProps={previewProps}
           order={order}
+          guard={guard}
           setOrder={(o) => {
             setOrder(o)
             onCharge()
@@ -165,7 +199,7 @@ function CategoryStep({ catalog, design, set }) {
             <div className="category-meta">
               <h3>{c.name}</h3>
               <p>{c.tagline}</p>
-              <span className="price">From {money(c.base_price)}</span>
+              <span className="price">From {money(c.base_price_cents)}</span>
             </div>
           </button>
         ))}
@@ -174,7 +208,7 @@ function CategoryStep({ catalog, design, set }) {
   )
 }
 
-function FabricStep({ catalog, design, set }) {
+function FabricStep({ catalog, design, set, guard }) {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const [custom, setCustom] = useState(design.fabric?.custom ? design.fabric : null)
@@ -186,6 +220,10 @@ function FabricStep({ catalog, design, set }) {
   const onFile = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!guard()) {
+      e.target.value = ''
+      return
+    }
     setUploading(true)
     setError('')
     try {
@@ -224,7 +262,7 @@ function FabricStep({ catalog, design, set }) {
               <span>
                 {f.composition}, {f.weight}
               </span>
-              <em>{f.premium ? `+${money(f.premium)}` : 'Included'}</em>
+              <em>{f.premium_cents ? `+${money(f.premium_cents)}` : 'Included'}</em>
             </div>
           </button>
         ))}
@@ -295,13 +333,17 @@ function DetailsStep({ catalog, design, set }) {
   )
 }
 
-function PhotoStep({ photo, setPhoto }) {
+function PhotoStep({ photo, setPhoto, guard }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef(null)
   const onFile = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!guard()) {
+      e.target.value = ''
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -354,7 +396,7 @@ function Summary({ catalog, design }) {
     ['Buttons', name('button_finish', design.finish)],
   ]
   if (design.category === 'sport_jacket') rows.push(['With', name('trousers', design.trousers)])
-  const total = (cat?.base_price ?? 0) + (design.fabric?.premium ?? 0)
+  const total = (cat?.base_price_cents ?? 0) + (design.fabric?.premium_cents ?? 0)
   return (
     <dl className="summary">
       {rows.map(([k, v]) => (
@@ -371,7 +413,7 @@ function Summary({ catalog, design }) {
   )
 }
 
-function PreviewStep({ catalog, design, photo, previewProps, generation, setGeneration, picked, setPicked }) {
+function PreviewStep({ catalog, design, photo, previewProps, generation, setGeneration, picked, setPicked, guard }) {
   const [busy, setBusy] = useState(false)
   const [line, setLine] = useState(0)
   const [error, setError] = useState('')
@@ -385,6 +427,7 @@ function PreviewStep({ catalog, design, photo, previewProps, generation, setGene
   }, [busy])
 
   const run = async () => {
+    if (!guard()) return
     setBusy(true)
     setError('')
     try {
@@ -405,7 +448,7 @@ function PreviewStep({ catalog, design, photo, previewProps, generation, setGene
     }
   }
 
-  const price = money(catalog.generation_price)
+  const price = money(catalog.generation_price_cents)
 
   if (busy) {
     return (
@@ -476,23 +519,27 @@ function PreviewStep({ catalog, design, photo, previewProps, generation, setGene
   )
 }
 
-function OrderStep({ generation, picked, previewProps, order, setOrder }) {
+function OrderStep({ generation, picked, previewProps, order, setOrder, guard }) {
+  const { user } = useAuth()
   const [quote, setQuote] = useState(null)
-  const [form, setForm] = useState({ name: 'Alex Morgan', email: 'alex@example.com', fitting: 'in_store' })
+  const [fitting, setFitting] = useState('in_store')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const variation = generation.variations[picked]
 
   useEffect(() => {
-    if (!order) api.quote(generation.id).then(setQuote).catch((e) => setError(e.message))
+    if (order) return
+    if (!guard()) return
+    api.quote(generation.id).then(setQuote).catch((e) => setError(e.message))
   }, [generation.id, order])
 
   const submit = async (e) => {
     e.preventDefault()
+    if (!guard()) return
     setBusy(true)
     setError('')
     try {
-      setOrder(await api.order({ generation_id: generation.id, variation_index: picked, ...form }))
+      setOrder(await api.order({ generation_id: generation.id, variation_index: picked, fitting }))
     } catch (err) {
       setError(err.message)
     } finally {
@@ -508,8 +555,8 @@ function OrderStep({ generation, picked, previewProps, order, setOrder }) {
           <p className="eyebrow">Order {order.id}</p>
           <h2>Thank you, {order.customer.name.split(' ')[0]}</h2>
           <p className="muted">
-            Your tailor will contact you at {order.customer.email} to book your fitting. Your AI preview charges of{' '}
-            {money(order.quote.ai_credit)} were credited to this order.
+            Your tailor will contact you at {order.customer.email} to book your fitting. Your AI preview credit of{' '}
+            {money(order.quote.ai_credit_cents)} was credited to this order.
           </p>
           <div className="hero-actions">
             <a className="btn primary" href="#/orders">
@@ -530,15 +577,15 @@ function OrderStep({ generation, picked, previewProps, order, setOrder }) {
         <h2 className="step-title">Place your order</h2>
         <label>
           Full name
-          <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <p className="readonly">{user?.name}</p>
         </label>
         <label>
           Email
-          <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <p className="readonly">{user?.email}</p>
         </label>
         <label>
           Fitting
-          <select value={form.fitting} onChange={(e) => setForm({ ...form, fitting: e.target.value })}>
+          <select value={fitting} onChange={(e) => setFitting(e.target.value)}>
             <option value="in_store">Visit the atelier</option>
             <option value="home_visit">Tailor home visit</option>
             <option value="measurements">Send my own measurements</option>
@@ -548,19 +595,19 @@ function OrderStep({ generation, picked, previewProps, order, setOrder }) {
           <dl className="summary quote">
             <div>
               <dt>Garment</dt>
-              <dd>{money(quote.base)}</dd>
+              <dd>{money(quote.base_cents)}</dd>
             </div>
             <div>
               <dt>Cloth premium</dt>
-              <dd>{money(quote.fabric_premium)}</dd>
+              <dd>{money(quote.fabric_premium_cents)}</dd>
             </div>
             <div className="credit">
               <dt>AI preview credit</dt>
-              <dd>−{money(quote.ai_credit)}</dd>
+              <dd>−{money(quote.ai_credit_cents)}</dd>
             </div>
             <div className="total">
               <dt>Total</dt>
-              <dd>{money(quote.total)}</dd>
+              <dd>{money(quote.total_cents)}</dd>
             </div>
           </dl>
         )}

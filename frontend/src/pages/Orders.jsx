@@ -54,15 +54,15 @@ export default function Orders() {
               <dl className="summary compact">
                 <div>
                   <dt>Subtotal</dt>
-                  <dd>{money(o.quote.subtotal)}</dd>
+                  <dd>{money(o.quote.subtotal_cents)}</dd>
                 </div>
                 <div className="credit">
                   <dt>AI credit</dt>
-                  <dd>−{money(o.quote.ai_credit)}</dd>
+                  <dd>−{money(o.quote.ai_credit_cents)}</dd>
                 </div>
                 <div className="total">
                   <dt>Total</dt>
-                  <dd>{money(o.quote.total)}</dd>
+                  <dd>{money(o.quote.total_cents)}</dd>
                 </div>
               </dl>
               <span className="status">{o.status}</span>

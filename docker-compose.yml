@@ -20,6 +20,11 @@ services:
       context: ./backend
       target: runtime
     restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://atelier:${POSTGRES_PASSWORD:-atelier}@db:5432/atelier
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 10s

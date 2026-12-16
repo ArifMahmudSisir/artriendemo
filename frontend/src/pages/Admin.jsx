@@ -1,12 +1,24 @@
 import { useEffect, useState } from 'react'
 import { api, money } from '../api.js'
 import { Swatch } from '../components/Fabric.jsx'
+import { useAuth } from '../auth.jsx'
 
 const TABS = ['Overview', 'Fabrics', 'Options', 'AI prompts & pricing']
 const CAT_NAMES = { sport_jacket: 'Sport Jacket', two_piece: 'Two-Piece Suit', three_piece: 'Three-Piece Suit' }
 
 export default function Admin() {
+  const { user } = useAuth()
   const [tab, setTab] = useState(0)
+
+  if (!user.is_admin) {
+    return (
+      <div className="page admin">
+        <h2 className="step-title">Admin</h2>
+        <p className="error">Admin only</p>
+      </div>
+    )
+  }
+
   return (
     <div className="page admin">
       <div className="admin-head">
@@ -35,10 +47,10 @@ function Overview() {
   if (!s) return <p className="muted">Loading…</p>
   const tiles = [
     ['AI generations', s.generations],
-    ['AI revenue', money(s.ai_revenue)],
-    ['Credited back', money(s.ai_credited)],
+    ['AI revenue', money(s.ai_revenue_cents)],
+    ['Credited back', money(s.ai_credited_cents)],
     ['Orders', s.orders],
-    ['Order revenue', money(s.order_revenue)],
+    ['Order revenue', money(s.order_revenue_cents)],
     ['Preview to order', `${s.conversion}%`],
   ]
   return (
@@ -70,7 +82,7 @@ function Overview() {
               <tr key={g.id}>
                 <td className="mono">{g.id}</td>
                 <td>{CAT_NAMES[g.category]}</td>
-                <td>{money(g.charge)}</td>
+                <td>{money(g.charge_cents)}</td>
                 <td>{g.credited ? <span className="badge ok">Credited</span> : <span className="badge">Charged</span>}</td>
                 <td className="prompt-cell">{g.prompt}</td>
               </tr>
@@ -100,7 +112,7 @@ function Overview() {
                 <td>
                   {o.render.category_name}, {o.render.fabric.name}
                 </td>
-                <td>{money(o.quote.total)}</td>
+                <td>{money(o.quote.total_cents)}</td>
                 <td>{o.status}</td>
               </tr>
             ))}
@@ -127,7 +139,12 @@ function Fabrics() {
     e.preventDefault()
     setError('')
     try {
-      await api.admin.addFabric({ ...form, premium: Number(form.premium), mill: form.mill || 'House' })
+      const { premium, ...rest } = form
+      await api.admin.addFabric({
+        ...rest,
+        premium_cents: Math.round(Number(premium) * 100),
+        mill: form.mill || 'House',
+      })
       setForm(EMPTY)
       load()
     } catch (err) {
@@ -200,7 +217,7 @@ function Fabrics() {
                 <div className="muted small">{f.mill}</div>
               </td>
               <td>{f.pattern}</td>
-              <td>{f.premium ? money(f.premium) : '—'}</td>
+              <td>{f.premium_cents ? money(f.premium_cents) : '—'}</td>
               <td>
                 <Toggle on={f.available} onChange={(v) => api.admin.patchFabric(f.id, { available: v }).then(load)} />
               </td>
@@ -270,6 +287,7 @@ function Prompts() {
   const [data, setData] = useState(null)
   const [draft, setDraft] = useState({})
   const [settings, setSettings] = useState(null)
+  const [priceDollars, setPriceDollars] = useState('0')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
 
@@ -278,7 +296,10 @@ function Prompts() {
       setData(d)
       setDraft(d.prompts)
     })
-    api.admin.settings().then(setSettings)
+    api.admin.settings().then((s) => {
+      setSettings(s)
+      setPriceDollars(String(s.generation_price_cents / 100))
+    })
   }, [])
 
   const save = async () => {
@@ -287,7 +308,7 @@ function Prompts() {
     try {
       await api.admin.savePrompts(draft)
       await api.admin.patchSettings({
-        generation_price: Number(settings.generation_price),
+        generation_price_cents: Math.round(Number(priceDollars) * 100),
         credit_on_purchase: settings.credit_on_purchase,
         variations_per_generation: Number(settings.variations_per_generation),
       })
@@ -308,8 +329,8 @@ function Prompts() {
             type="number"
             step="0.5"
             min="0"
-            value={settings.generation_price}
-            onChange={(e) => setSettings({ ...settings, generation_price: e.target.value })}
+            value={priceDollars}
+            onChange={(e) => setPriceDollars(e.target.value)}
           />
         </label>
         <label>
