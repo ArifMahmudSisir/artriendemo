@@ -1,4 +1,11 @@
 import io
+import warnings
+
+# starlette 0.41 (pinned via fastapi 0.115) imports anyio's deprecated
+# anyio.abc.BlockingPortal alias in testclient.py; anyio 4.16 warns about it.
+# Third-party and harmless; drop this when fastapi/starlette is upgraded.
+warnings.filterwarnings("ignore", message="The anyio.abc.BlockingPortal alias is deprecated",
+                        category=DeprecationWarning)
 
 import pytest
 from alembic import command

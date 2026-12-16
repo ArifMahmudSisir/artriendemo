@@ -3,7 +3,8 @@ import threading
 from fastapi.testclient import TestClient
 
 from app.auth import COOKIE_NAME
-from app.models import Generation
+from app.db import engine
+from app.models import Generation, Order
 
 TWO_PIECE = {"category": "two_piece", "fabric_id": "f3", "lapel": "notch", "buttons": "sb2",
              "button_finish": "horn", "trousers": None, "photo_id": None}
@@ -88,12 +89,11 @@ def test_repeat_order_returns_same_order(customer):
     assert len(customer.get("/api/orders").json()) == 1
 
 
-def test_concurrent_orders_credit_once(customer):
+def _order_concurrently(customer, gids):
+    """POST /api/orders for each generation id at the same moment, one thread each."""
     from app.main import app
-    g1 = _generate(customer)
-    g2 = _generate(customer)
     cookie = customer.cookies.get(COOKIE_NAME)
-    barrier = threading.Barrier(2)
+    barrier = threading.Barrier(len(gids))
     results, errors = [], []
 
     def place(gid):
@@ -106,14 +106,49 @@ def test_concurrent_orders_credit_once(customer):
         except Exception as exc:  # surfaced below
             errors.append(exc)
 
-    threads = [threading.Thread(target=place, args=(g["id"],)) for g in (g1, g2)]
+    threads = [threading.Thread(target=place, args=(gid,)) for gid in gids]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     assert not errors, errors
+    return results
+
+
+def test_concurrent_orders_credit_once(customer, db):
+    g1 = _generate(customer)
+    g2 = _generate(customer)
+    results = _order_concurrently(customer, [g1["id"], g2["id"]])
     credits = sorted(o["quote"]["ai_credit_cents"] for o in results)
     assert credits == [0, 200]
+    assert customer.get("/api/wallet").json()["credit_available_cents"] == 0
+    credited_to = {db.get(Generation, g["id"]).credited_order_id for g in (g1, g2)}
+    winner = next(o["id"] for o in results if o["quote"]["ai_credit_cents"] == 200)
+    assert credited_to == {winner}
+
+
+def test_concurrent_duplicate_order_returns_one_order(customer, db):
+    g = _generate(customer)
+    results = _order_concurrently(customer, [g["id"], g["id"]])
+    assert len({o["id"] for o in results}) == 1
+    assert db.query(Order).count() == 1
+    assert db.query(Order).one().quote["ai_credit_cents"] == 100
+    assert customer.get("/api/wallet").json() == {
+        "generations": 1, "total_charged_cents": 100, "credit_available_cents": 0}
+
+
+def test_generation_releases_db_connection_while_waiting(customer, monkeypatch):
+    import app.routers.customer as customer_router
+    checked_out = []
+    real_sleep = customer_router.asyncio.sleep
+
+    async def fake_sleep(seconds):
+        checked_out.append(engine.pool.checkedout())
+        await real_sleep(seconds)
+
+    monkeypatch.setattr(customer_router.asyncio, "sleep", fake_sleep)
+    _generate(customer)
+    assert checked_out == [0]
 
 
 def test_no_credit_when_setting_off(admin, customer):

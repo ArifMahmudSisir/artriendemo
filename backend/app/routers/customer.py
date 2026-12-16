@@ -90,13 +90,16 @@ async def create_generation(req: GenerationRequest, user: User = Depends(current
         {"index": i, "seed": random.randint(1000, 9999), "prompt": build_prompt(db, req, scene), **scene}
         for i, scene in enumerate(data.VARIATION_SCENES[:n])
     ]
-    # Simulated image-model latency; real OpenAI generation replaces this later.
-    await asyncio.sleep(settings.ai_mock_delay_seconds)
     gen = Generation(
         id=uuid.uuid4().hex[:10], user_id=user.id, request=req.model_dump(), photo_id=req.photo_id,
         fabric_id=req.fabric_id, variations=variations,
         charge_cents=_setting(db, "generation_price_cents"),
         provider=_setting(db, "ai_provider"), model=_setting(db, "openai_model"))
+    # Nothing written yet: end the read transaction so the connection goes back to the
+    # pool instead of being held across the (later: long) image-model call.
+    db.rollback()
+    # Simulated image-model latency; real OpenAI generation replaces this later.
+    await asyncio.sleep(settings.ai_mock_delay_seconds)
     db.add(gen)
     db.commit()
     return _generation_out(gen)
@@ -183,6 +186,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
     gens = db.scalars(
         select(Generation)
         .where(Generation.user_id == user.id, Generation.credited_order_id.is_(None))
+        .order_by(Generation.id)
         .with_for_update()
         .execution_options(populate_existing=True)).all()
     credit = sum(g.charge_cents for g in gens) if _setting(db, "credit_on_purchase") else 0
