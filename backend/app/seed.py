@@ -16,6 +16,8 @@ def _insert_missing(db: Session, model, key, rows):
 
 
 def seed(db: Session, admin_email: str | None = None, admin_password: str | None = None) -> None:
+    if admin_email and admin_password and len(admin_password) < 8:
+        raise ValueError("ADMIN_PASSWORD must be at least 8 characters")
     _insert_missing(db, Category, lambda r: r["id"], data.CATEGORIES)
     _insert_missing(db, Fabric, lambda r: r["id"], data.FABRICS)
     options = [{"group": g, **o} for g, items in data.OPTIONS.items() for o in items]

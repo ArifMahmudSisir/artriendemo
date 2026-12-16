@@ -25,3 +25,10 @@ def test_admin_created_only_from_env(db):
     seed(db, admin_email="Owner@Atelier.test", admin_password="long-enough-pw")
     admin = db.query(User).filter_by(is_admin=True).one()
     assert admin.email == "owner@atelier.test"
+
+
+def test_short_admin_password_rejected(db):
+    import pytest
+    with pytest.raises(ValueError):
+        seed(db, admin_email="owner@atelier.test", admin_password="short")
+    assert db.query(User).count() == 0
