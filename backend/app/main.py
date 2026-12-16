@@ -19,6 +19,15 @@ from pydantic import BaseModel, Field
 
 from . import data
 
+# Prototype-only stand-in; removed from data.py. Replaced when admin stats move to the DB (Tasks 5-6).
+def _proto_settings():
+    s = copy.deepcopy(data.SETTINGS)
+    s["generation_price"] = s.pop("generation_price_cents") / 100
+    return s
+
+
+_FAKE_HISTORY = {"generations": 128, "orders": 17, "revenue_orders": 23_840.0}
+
 UPLOAD_DIR = Path("/tmp/atelier_uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
@@ -30,10 +39,10 @@ app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 # ---- in-memory state -------------------------------------------------------
 STATE = {
-    "fabrics": copy.deepcopy(data.FABRICS),
+    "fabrics": [{**f, "premium": f["premium_cents"] / 100} for f in copy.deepcopy(data.FABRICS)],
     "options": copy.deepcopy(data.OPTIONS),
     "prompts": copy.deepcopy(data.PROMPT_TEMPLATES),
-    "settings": copy.deepcopy(data.SETTINGS),
+    "settings": _proto_settings(),
     "photos": {},
     "generations": [],
     "orders": [],
@@ -190,7 +199,7 @@ class OrderRequest(BaseModel):
 def price_for(req: dict) -> dict:
     cat = _find(data.CATEGORIES, req["category"], "category")
     fabric = _find(STATE["fabrics"], req["fabric_id"], "fabric")
-    return {"base": cat["base_price"], "fabric_premium": fabric["premium"]}
+    return {"base": cat["base_price_cents"] / 100, "fabric_premium": fabric.get("premium_cents", 0) / 100}
 
 
 @app.post("/api/orders/quote")
@@ -212,7 +221,7 @@ def create_order(req: OrderRequest):
         for g in STATE["generations"]:
             g["credited"] = True
     order = {
-        "id": f"AT-{1000 + len(STATE['orders']) + data.FAKE_HISTORY['orders']}",
+        "id": f"AT-{1000 + len(STATE['orders']) + _FAKE_HISTORY['orders']}",
         "created_at": time.time(),
         "customer": {"name": req.name, "email": req.email},
         "fitting": req.fitting,
@@ -343,7 +352,7 @@ def admin_patch_settings(body: SettingsIn):
 def admin_stats():
     gens = STATE["generations"]
     orders = STATE["orders"]
-    h = data.FAKE_HISTORY
+    h = _FAKE_HISTORY
     return {
         "generations": h["generations"] + len(gens),
         "ai_revenue": h["generations"] * 1.0 + sum(g["charge"] for g in gens),

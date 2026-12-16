@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app import models
+from app.seed import seed
 
 _hasher = PasswordHasher()
 
@@ -29,6 +30,8 @@ def _clean(_schema, tmp_path, monkeypatch):
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    with SessionLocal() as session:
+        seed(session)
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
     monkeypatch.setattr(settings, "upload_dir", upload_dir)
