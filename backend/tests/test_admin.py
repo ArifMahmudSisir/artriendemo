@@ -70,3 +70,73 @@ def test_settings_persist(admin, db):
 def test_stats_start_at_zero(admin):
     s = admin.get("/api/admin/stats").json()
     assert s["generations"] == 0 and s["order_revenue_cents"] == 0 and s["conversion"] == 0.0
+
+
+@pytest.mark.parametrize("bad", ["{lapel.foo}", "{fabric_name.__class__}", "{fabric_name[0]}",
+                                 "{lapel!r}", "{lapel:>10}", "{}", "{lapel"])
+def test_unsafe_placeholder_forms_rejected(admin, bad):
+    r = admin.put("/api/admin/prompts", json={"prompts": {"two_piece": bad}})
+    assert r.status_code == 422
+
+
+def test_literal_braces_allowed(admin):
+    r = admin.put("/api/admin/prompts", json={"prompts": {"two_piece": "{{x}} {lapel}"}})
+    assert r.status_code == 200
+
+
+# ---- aggregates and serializers (rows inserted directly) ----
+def _seed_rows(db, make_user):
+    from datetime import datetime, timedelta, timezone
+    from app.models import Generation, Order, Photo
+    u = make_user("buyer@x.test")
+    db.add(Photo(id="ph1", owner_id=u.id, path="p.png"))
+    db.flush()
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for i in range(12):
+        db.add(Generation(
+            id=f"g{i:02d}", user_id=u.id, fabric_id="f1", photo_id="ph1" if i == 0 else None,
+            request={"category": "two_piece", "fabric_id": "f1"},
+            variations=[{"prompt": f"prompt {i}"}], charge_cents=100,
+            credited_order_id="AT-1" if i == 0 else None, provider="mock", model="m",
+            created_at=base + timedelta(minutes=i)))
+    db.flush()
+    db.add(Order(id="AT-1", user_id=u.id, generation_id="g00", variation_index=0,
+                 fitting="in_store", quote={"total_cents": 25000}, render={"k": 1},
+                 variation={"index": 0}, status="Received"))
+    db.commit()
+    return u
+
+
+def test_stats_aggregates(admin, db, make_user):
+    _seed_rows(db, make_user)
+    s = admin.get("/api/admin/stats").json()
+    assert s["generations"] == 12
+    assert s["ai_revenue_cents"] == 1200
+    assert s["ai_credited_cents"] == 100
+    assert s["orders"] == 1 and s["order_revenue_cents"] == 25000
+    assert s["conversion"] == 8.3
+    rg = s["recent_generations"]
+    assert len(rg) == 10
+    assert rg[0]["id"] == "g11" and rg[0]["prompt"] == "prompt 11"
+    assert rg[-1]["id"] == "g02"
+    assert rg[0]["charge_cents"] == 100 and rg[0]["credited"] is False
+    assert isinstance(rg[0]["created_at"], float)
+
+
+def test_stats_orders_list_shape(admin, db, make_user):
+    _seed_rows(db, make_user)
+    o = admin.get("/api/admin/stats").json()["orders_list"][0]
+    assert o["id"] == "AT-1" and o["fitting"] == "in_store" and o["status"] == "Received"
+    assert o["customer"] == {"name": "buyer", "email": "buyer@x.test"}
+    assert o["generation_id"] == "g00" and o["variation"] == {"index": 0}
+    assert o["request"]["category"] == "two_piece"
+    assert o["photo_url"] == "/api/photos/ph1/file"
+    assert o["quote"] == {"total_cents": 25000} and o["render"] == {"k": 1}
+    assert isinstance(o["created_at"], float)
+
+
+def test_delete_used_fabric_conflicts_direct(admin, db, make_user):
+    _seed_rows(db, make_user)
+    r = admin.delete("/api/admin/fabrics/f1")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Fabric is used by existing designs; hide it instead"

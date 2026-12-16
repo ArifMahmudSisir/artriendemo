@@ -1,4 +1,5 @@
 """Prompt templates: placeholder validation and prompt building."""
+from string import Formatter
 from typing import Optional
 
 from fastapi import HTTPException
@@ -22,10 +23,17 @@ class GenerationRequest(BaseModel):
 
 
 def validate_template(text: str, category: str = "") -> None:
+    """Allow only plain `{name}` fields for known placeholders: no attribute or
+    index access, conversions or format specs."""
     try:
-        text.format(**{p: "x" for p in PLACEHOLDERS})
-    except (KeyError, IndexError, ValueError) as exc:
+        fields = list(Formatter().parse(text))
+    except ValueError as exc:
         raise HTTPException(422, f"{category}: invalid placeholder {exc}") from exc
+    for _, name, spec, conversion in fields:
+        if name is None:
+            continue
+        if name not in PLACEHOLDERS or spec or conversion:
+            raise HTTPException(422, f"{category}: invalid placeholder {name}")
 
 
 def _option(db: Session, group: str, option_id: str, label: str) -> Option:
@@ -50,6 +58,7 @@ def build_prompt(db: Session, request: GenerationRequest, scene: dict) -> str:
     template = db.get(PromptTemplate, request.category)
     if template is None:
         raise HTTPException(404, f"Unknown category: {request.category}")
+    validate_template(template.template, request.category)
     return template.template.format(
         buttons=buttons.name.lower(),
         lapel=lapel.name.lower(),
