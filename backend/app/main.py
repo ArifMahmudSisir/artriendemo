@@ -9,35 +9,28 @@ import copy
 import random
 import time
 import uuid
-from typing import Literal, Optional
+from typing import Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import auth, data
-from .routers import catalog as catalog_router
-
-# Prototype-only stand-in; removed from data.py. Replaced when admin stats move to the DB (Tasks 5-6).
-def _proto_settings():
-    s = copy.deepcopy(data.SETTINGS)
-    s["generation_price"] = s.pop("generation_price_cents") / 100
-    return s
-
-
-_FAKE_HISTORY = {"generations": 128, "orders": 17, "revenue_orders": 23_840.0}
+from .prompts import GenerationRequest
+from .routers import admin as admin_router, catalog as catalog_router
 
 app = FastAPI(title="Atelier AI prototype API")
 app.include_router(auth.router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(catalog_router.router)
+app.include_router(admin_router.router)
 
 # ---- in-memory state -------------------------------------------------------
 STATE = {
     "fabrics": [{**f, "premium": f["premium_cents"] / 100} for f in copy.deepcopy(data.FABRICS)],
     "options": copy.deepcopy(data.OPTIONS),
     "prompts": copy.deepcopy(data.PROMPT_TEMPLATES),
-    "settings": _proto_settings(),
+    "settings": {**data.SETTINGS, "generation_price": data.SETTINGS["generation_price_cents"] / 100},
     "photos": {},
     "generations": [],
     "orders": [],
@@ -57,61 +50,14 @@ def health():
     return {"ok": True}
 
 
-@app.get("/api/catalog")
-def catalog():
-    opts = {k: [o for o in v if o["enabled"]] for k, v in STATE["options"].items()}
-    return {
-        "categories": data.CATEGORIES,
-        "fabrics": [f for f in STATE["fabrics"] if f["available"]],
-        "options": opts,
-        "generation_price": STATE["settings"]["generation_price"],
-        "variations_per_generation": STATE["settings"]["variations_per_generation"],
-    }
-
-
 # ---- AI generation ----------------------------------------------------------
-class GenerationRequest(BaseModel):
-    category: str
-    fabric_id: str
-    lapel: str
-    buttons: str
-    button_finish: str
-    trousers: Optional[str] = None
-    photo_id: Optional[str] = None
-
-
-def build_prompt(req: GenerationRequest, scene: dict) -> str:
-    fabric = _find(STATE["fabrics"], req.fabric_id, "fabric")
-    lapel = _find(STATE["options"]["lapel"], req.lapel, "lapel")
-    buttons = _find(STATE["options"]["buttons"], req.buttons, "button style")
-    finish = _find(STATE["options"]["button_finish"], req.button_finish, "button finish")
-    trousers = "matching trousers"
-    if req.category == "sport_jacket":
-        if not req.trousers:
-            raise HTTPException(422, "Choose trousers or jeans for a sport jacket.")
-        trousers = _find(STATE["options"]["trousers"], req.trousers, "trousers")["name"].lower()
-    template = STATE["prompts"].get(req.category)
-    if template is None:
-        raise HTTPException(404, f"Unknown category: {req.category}")
-    return template.format(
-        buttons=buttons["name"].lower(),
-        lapel=lapel["name"].lower(),
-        fabric_name=fabric["name"],
-        fabric_pattern=fabric["pattern"] if fabric["pattern"] != "image" else "customer-supplied fabric image",
-        fabric_composition=fabric["composition"],
-        button_finish=finish["name"].lower(),
-        trousers=trousers,
-        setting=scene["setting"],
-    )
-
-
 @app.post("/api/generations")
 async def create_generation(req: GenerationRequest):
     photo_url = STATE["photos"].get(req.photo_id) if req.photo_id else None
     n = STATE["settings"]["variations_per_generation"]
     scenes = data.VARIATION_SCENES[:n]
     variations = [
-        {"index": i, "seed": random.randint(1000, 9999), "prompt": build_prompt(req, s), **s}
+        {"index": i, "seed": random.randint(1000, 9999), "prompt": "(prompt built in Task 6)", **s}
         for i, s in enumerate(scenes)
     ]
     # Simulate the image model's latency.
@@ -176,7 +122,7 @@ def create_order(req: OrderRequest):
         for g in STATE["generations"]:
             g["credited"] = True
     order = {
-        "id": f"AT-{1000 + len(STATE['orders']) + _FAKE_HISTORY['orders']}",
+        "id": f"AT-{1000 + len(STATE['orders']) }",
         "created_at": time.time(),
         "customer": {"name": req.name, "email": req.email},
         "fitting": req.fitting,
@@ -201,125 +147,3 @@ def create_order(req: OrderRequest):
 @app.get("/api/orders")
 def list_orders():
     return list(reversed(STATE["orders"]))
-
-
-# ---- admin ------------------------------------------------------------------
-class FabricIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    mill: str = Field(default="House", max_length=80)
-    composition: str = Field(default="Wool", max_length=80)
-    weight: str = Field(default="260 g", max_length=20)
-    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    pattern: Literal["solid", "pinstripe", "chalkstripe", "glencheck", "herringbone", "windowpane", "birdseye"]
-    premium: int = Field(default=0, ge=0, le=5000)
-
-
-class FabricPatch(BaseModel):
-    available: Optional[bool] = None
-    premium: Optional[int] = Field(default=None, ge=0, le=5000)
-
-
-@app.get("/api/admin/fabrics")
-def admin_fabrics():
-    return [f for f in STATE["fabrics"] if not f.get("custom")]
-
-
-@app.post("/api/admin/fabrics")
-def admin_add_fabric(body: FabricIn):
-    fabric = {"id": f"f{uuid.uuid4().hex[:6]}", **body.model_dump(), "available": True}
-    STATE["fabrics"].append(fabric)
-    return fabric
-
-
-@app.patch("/api/admin/fabrics/{fabric_id}")
-def admin_patch_fabric(fabric_id: str, body: FabricPatch):
-    fabric = _find(STATE["fabrics"], fabric_id, "fabric")
-    fabric.update(body.model_dump(exclude_none=True))
-    return fabric
-
-
-@app.delete("/api/admin/fabrics/{fabric_id}")
-def admin_delete_fabric(fabric_id: str):
-    fabric = _find(STATE["fabrics"], fabric_id, "fabric")
-    STATE["fabrics"].remove(fabric)
-    return {"deleted": fabric_id}
-
-
-@app.get("/api/admin/options")
-def admin_options():
-    return STATE["options"]
-
-
-@app.patch("/api/admin/options/{group}/{option_id}")
-def admin_toggle_option(group: str, option_id: str, enabled: bool):
-    if group not in STATE["options"]:
-        raise HTTPException(404, f"Unknown option group: {group}")
-    opt = _find(STATE["options"][group], option_id, "option")
-    if not enabled and sum(o["enabled"] for o in STATE["options"][group]) <= 1:
-        raise HTTPException(422, "Keep at least one option enabled in each group.")
-    opt["enabled"] = enabled
-    return opt
-
-
-class PromptsIn(BaseModel):
-    prompts: dict[str, str]
-
-
-PLACEHOLDERS = ["buttons", "lapel", "fabric_name", "fabric_pattern", "fabric_composition", "button_finish", "trousers", "setting"]
-
-
-@app.get("/api/admin/prompts")
-def admin_prompts():
-    return {"prompts": STATE["prompts"], "placeholders": PLACEHOLDERS}
-
-
-@app.put("/api/admin/prompts")
-def admin_save_prompts(body: PromptsIn):
-    for cat, text in body.prompts.items():
-        if cat not in STATE["prompts"]:
-            raise HTTPException(404, f"Unknown category: {cat}")
-        try:
-            text.format(**{p: "x" for p in PLACEHOLDERS})
-        except (KeyError, IndexError, ValueError) as exc:
-            raise HTTPException(422, f"{cat}: invalid placeholder {exc}") from exc
-    STATE["prompts"].update(body.prompts)
-    return admin_prompts()
-
-
-class SettingsIn(BaseModel):
-    generation_price: Optional[float] = Field(default=None, ge=0, le=20)
-    credit_on_purchase: Optional[bool] = None
-    variations_per_generation: Optional[int] = Field(default=None, ge=1, le=4)
-
-
-@app.get("/api/admin/settings")
-def admin_settings():
-    return STATE["settings"]
-
-
-@app.patch("/api/admin/settings")
-def admin_patch_settings(body: SettingsIn):
-    STATE["settings"].update(body.model_dump(exclude_none=True))
-    return STATE["settings"]
-
-
-@app.get("/api/admin/stats")
-def admin_stats():
-    gens = STATE["generations"]
-    orders = STATE["orders"]
-    h = _FAKE_HISTORY
-    return {
-        "generations": h["generations"] + len(gens),
-        "ai_revenue": h["generations"] * 1.0 + sum(g["charge"] for g in gens),
-        "ai_credited": 31.0 + sum(g["charge"] for g in gens if g["credited"]),
-        "orders": h["orders"] + len(orders),
-        "order_revenue": h["revenue_orders"] + sum(o["quote"]["total"] for o in orders),
-        "conversion": round((h["orders"] + len(orders)) / max(1, h["generations"] + len(gens)) * 100, 1),
-        "recent_generations": [
-            {"id": g["id"], "category": g["request"]["category"], "fabric_id": g["request"]["fabric_id"],
-             "charge": g["charge"], "credited": g["credited"], "created_at": g["created_at"],
-             "prompt": g["variations"][0]["prompt"]}
-            for g in reversed(gens[-10:])
-        ],
-        "orders_list": list_orders(),
-    }

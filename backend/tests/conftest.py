@@ -88,3 +88,20 @@ def png_bytes() -> bytes:
 @pytest.fixture(name="png_bytes")
 def _png_bytes_fixture():
     return png_bytes
+
+
+@pytest.fixture
+def admin(db, login):
+    seed(db, admin_email="admin@x.test", admin_password="admin-password-1")
+    return login("admin@x.test", "admin-password-1")
+
+
+@pytest.fixture
+def customer(make_user, login):
+    make_user("c@x.test")
+    return login("c@x.test", "correct-horse")
+
+
+@pytest.fixture
+def customer_with_generation(customer):
+    pytest.skip("needs Task 6")

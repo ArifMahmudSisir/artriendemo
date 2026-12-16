@@ -1,4 +1,4 @@
-"""Upload and private file routes (catalog GET moves here in Task 5)."""
+"""Public catalog, uploads and private file routes."""
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -6,23 +6,30 @@ from sqlalchemy.orm import Session
 
 from ..auth import current_user
 from ..db import get_db
-from ..models import Fabric, Photo, User
+from ..models import Category, Fabric, Option, Photo, Setting, User
+from ..serializers import fabric_out, option_out
 from ..storage import file_response, save_image
 
 router = APIRouter(prefix="/api")
 
 
-def _fabric_dict(f: Fabric) -> dict:
-    d = {
-        "id": f.id, "name": f.name, "mill": f.mill, "composition": f.composition,
-        "weight": f.weight, "color": f.color, "pattern": f.pattern,
-        "premium_cents": f.premium_cents, "available": f.available, "owner_id": f.owner_id,
+@router.get("/catalog")
+def catalog(db: Session = Depends(get_db)):
+    options: dict[str, list] = {}
+    for o in db.query(Option).filter(Option.enabled).order_by(Option.group, Option.position):
+        options.setdefault(o.group, []).append(option_out(o))
+    fabrics = (db.query(Fabric).filter(Fabric.available, Fabric.owner_id.is_(None))
+               .order_by(Fabric.position).all())
+    return {
+        "categories": [
+            {"id": c.id, "name": c.name, "tagline": c.tagline,
+             "base_price_cents": c.base_price_cents, "pieces": c.pieces}
+            for c in db.query(Category).order_by(Category.position)],
+        "fabrics": [fabric_out(f) for f in fabrics],
+        "options": options,
+        "generation_price_cents": db.get(Setting, "generation_price_cents").value,
+        "variations_per_generation": db.get(Setting, "variations_per_generation").value,
     }
-    if f.image_path:
-        d["image_url"] = f"/api/fabrics/{f.id}/image"
-    if f.owner_id is not None:
-        d["custom"] = True
-    return d
 
 
 @router.post("/photos/upload")
@@ -53,7 +60,7 @@ def upload_fabric(file: UploadFile = File(...), user: User = Depends(current_use
         premium_cents=0, available=False, owner_id=user.id, image_path=path, position=10_000)
     db.add(fabric)
     db.commit()
-    return _fabric_dict(fabric)
+    return fabric_out(fabric)
 
 
 @router.get("/fabrics/{fabric_id}/image")
