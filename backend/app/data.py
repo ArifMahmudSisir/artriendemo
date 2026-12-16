@@ -1,4 +1,5 @@
-"""Seeded fake data for the prototype. Everything lives in memory and resets on restart."""
+"""Seed data for the catalog. Read once by app/seed.py at startup to populate PostgreSQL;
+not the live state — once seeded, the database (not this module) is authoritative."""
 
 CATEGORIES = [
     {

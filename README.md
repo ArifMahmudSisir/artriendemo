@@ -28,15 +28,14 @@ Stop with `docker compose down` (add `-v` to also wipe the database and uploads 
 
 See `.env.example` for the full list. Notable vars:
 
-- `POSTGRES_PASSWORD` — Postgres password for the `atelier` user/database, and (via the default
-  below) the fallback password baked into `DATABASE_URL` when you don't set one explicitly.
-- `DATABASE_URL` — the backend's connection string. Setting it in `.env` overrides the backend
-  container's connection string directly (Compose substitutes it in at parse time); if you leave
-  it unset, it falls back to `postgresql+psycopg://atelier:${POSTGRES_PASSWORD}@db:5432/atelier`.
-  In other words: if you only change `POSTGRES_PASSWORD` and don't set `DATABASE_URL`, the
-  fallback picks it up automatically; but if you set both, `DATABASE_URL` wins as written, so its
-  embedded password must still match `POSTGRES_PASSWORD` (the `db` container's actual password)
-  or the backend won't be able to connect.
+- `POSTGRES_PASSWORD` — Postgres password for the `atelier` user/database. The backend's
+  connection string is built from this automatically
+  (`postgresql+psycopg://atelier:${POSTGRES_PASSWORD}@db:5432/atelier`), so normally this is the
+  only thing you need to set.
+- `DATABASE_URL` — optional override for the backend's connection string, only needed if you're
+  pointing the backend at a different or external Postgres instance. Setting it in `.env`
+  overrides the backend container's connection string directly (Compose substitutes it in at
+  parse time) and takes precedence over `POSTGRES_PASSWORD`. Leave it unset unless you need it.
 - `ADMIN_EMAIL` / `ADMIN_PASSWORD` — the only way to get an admin account; leave both unset to
   skip admin bootstrap.
 - `COOKIE_SECURE` — set to `true` once the site is served over HTTPS.
@@ -63,9 +62,11 @@ cd frontend && npm install && npm run dev       # http://localhost:5173
 ## Testing
 
 Backend test suite (spins up its own `atelier_test` database, migrates and seeds it, and tears
-the schema down between tests):
+the schema down between tests). On a fresh clone, first copy `.env.example` to `.env` (even
+without editing it, Compose needs it to resolve `POSTGRES_PASSWORD` consistently across runs):
 
 ```bash
+cp .env.example .env
 docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm --build backend-test pytest
 ```
 

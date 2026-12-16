@@ -63,7 +63,7 @@ function Overview() {
           </div>
         ))}
       </div>
-      <h3 className="section-title">Generations this session</h3>
+      <h3 className="section-title">Recent generations</h3>
       {s.recent_generations.length === 0 ? (
         <p className="muted">None yet. Run a preview from the designer and it appears here.</p>
       ) : (
@@ -90,7 +90,7 @@ function Overview() {
           </tbody>
         </table>
       )}
-      <h3 className="section-title">Orders this session</h3>
+      <h3 className="section-title">Orders</h3>
       {s.orders_list.length === 0 ? (
         <p className="muted">No orders yet.</p>
       ) : (
@@ -219,10 +219,22 @@ function Fabrics() {
               <td>{f.pattern}</td>
               <td>{f.premium_cents ? money(f.premium_cents) : '—'}</td>
               <td>
-                <Toggle on={f.available} onChange={(v) => api.admin.patchFabric(f.id, { available: v }).then(load)} />
+                <Toggle
+                  on={f.available}
+                  onChange={(v) => {
+                    setError('')
+                    api.admin.patchFabric(f.id, { available: v }).then(load).catch((err) => setError(err.message))
+                  }}
+                />
               </td>
               <td>
-                <button className="btn link danger" onClick={() => api.admin.deleteFabric(f.id).then(load)}>
+                <button
+                  className="btn link danger"
+                  onClick={() => {
+                    setError('')
+                    api.admin.deleteFabric(f.id).then(load).catch((err) => setError(err.message))
+                  }}
+                >
                   Remove
                 </button>
               </td>

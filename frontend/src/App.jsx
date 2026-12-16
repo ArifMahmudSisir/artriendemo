@@ -118,7 +118,7 @@ function Shell() {
         {page === 'login' && <Login next={params.get('next')} />}
       </main>
       <footer className="footer">
-        Prototype for review. All data is sample data. AI previews are simulated.
+        AI previews are simulated.
       </footer>
     </div>
   )
