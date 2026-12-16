@@ -9,15 +9,14 @@ import copy
 import random
 import time
 import uuid
-from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import auth, data
+from .routers import catalog as catalog_router
 
 # Prototype-only stand-in; removed from data.py. Replaced when admin stats move to the DB (Tasks 5-6).
 def _proto_settings():
@@ -28,15 +27,10 @@ def _proto_settings():
 
 _FAKE_HISTORY = {"generations": 128, "orders": 17, "revenue_orders": 23_840.0}
 
-UPLOAD_DIR = Path("/tmp/atelier_uploads")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-
 app = FastAPI(title="Atelier AI prototype API")
 app.include_router(auth.router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-app.mount("/api/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+app.include_router(catalog_router.router)
 
 # ---- in-memory state -------------------------------------------------------
 STATE = {
@@ -57,18 +51,6 @@ def _find(items, item_id, label):
     raise HTTPException(404, f"Unknown {label}: {item_id}")
 
 
-async def _save_upload(file: UploadFile) -> str:
-    ext = ALLOWED_IMAGE_TYPES.get(file.content_type or "")
-    if not ext:
-        raise HTTPException(415, "Upload a JPG, PNG or WEBP image.")
-    body = await file.read()
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Image is larger than 8 MB.")
-    name = f"{uuid.uuid4().hex}{ext}"
-    (UPLOAD_DIR / name).write_bytes(body)
-    return f"/api/uploads/{name}"
-
-
 # ---- catalog ----------------------------------------------------------------
 @app.get("/api/health")
 def health():
@@ -85,34 +67,6 @@ def catalog():
         "generation_price": STATE["settings"]["generation_price"],
         "variations_per_generation": STATE["settings"]["variations_per_generation"],
     }
-
-
-@app.post("/api/fabrics/upload")
-async def upload_fabric(file: UploadFile = File(...)):
-    url = await _save_upload(file)
-    fabric = {
-        "id": f"custom-{uuid.uuid4().hex[:8]}",
-        "name": "Your fabric",
-        "mill": "Customer supplied",
-        "composition": "As supplied",
-        "weight": "-",
-        "color": "#6b6b6b",
-        "pattern": "image",
-        "image_url": url,
-        "premium": 0,
-        "available": False,  # not added to the public collection
-        "custom": True,
-    }
-    STATE["fabrics"].append(fabric)
-    return fabric
-
-
-@app.post("/api/photos/upload")
-async def upload_photo(file: UploadFile = File(...)):
-    url = await _save_upload(file)
-    pid = uuid.uuid4().hex[:10]
-    STATE["photos"][pid] = url
-    return {"id": pid, "url": url}
 
 
 # ---- AI generation ----------------------------------------------------------

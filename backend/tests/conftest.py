@@ -1,7 +1,10 @@
+import io
+
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import text
 
 from app.config import settings
@@ -73,3 +76,15 @@ def login():
         assert r.status_code == 200, r.text
         return c
     return _login
+
+
+def png_bytes() -> bytes:
+    """A real 4x4 PNG; identical bytes on every call."""
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (180, 40, 40)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture(name="png_bytes")
+def _png_bytes_fixture():
+    return png_bytes
