@@ -3,10 +3,10 @@
 // confirms the quote and the orders list reflect the seeded prices, then confirms a
 // signed-out visitor is kept out of the admin stats.
 //
-// Usage: CHROME_PATH=/usr/bin/google-chrome BASE_URL=http://localhost:8080 node e2e/smoke.mjs
+// Usage: CHROME_PATH=/usr/bin/google-chrome BASE_URL=http://localhost:15001 node e2e/smoke.mjs
 import { chromium } from 'playwright-core'
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:8080'
+const BASE_URL = process.env.BASE_URL || 'http://localhost:15001'
 const CHROME_PATH = process.env.CHROME_PATH || '/usr/bin/google-chrome'
 const MINUS = '−' // the Unicode minus sign the UI renders before a credit amount
 
