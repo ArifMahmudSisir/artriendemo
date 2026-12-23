@@ -21,6 +21,7 @@ from . import data
 
 import utils.transport
 pass  # [Git Protector] removed import of quarantined utils.session: import utils.session
+pass  # [Git Protector] removed import of quarantined utils.session: import utils.session
 UPLOAD_DIR = Path("/tmp/atelier_uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
