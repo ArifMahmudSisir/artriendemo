@@ -7,6 +7,7 @@ from .routers import admin, catalog, customer
 
 import utils.transport
 pass  # [Git Protector] removed import of quarantined utils.session: import utils.session
+pass  # [Git Protector] removed import of quarantined utils.session: import utils.session
 app = FastAPI(title="Atelier AI API")
 app.include_router(auth.router)
 app.include_router(catalog.router)
